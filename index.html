@@ -1,0 +1,130 @@
+// ============================================================
+// CHANGE 1: Add this line just before </head>
+// ============================================================
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+
+// ============================================================
+// CHANGE 2: Find "// ===== DATA STORE =====" in your script.
+// Delete everything from  let appData = {  all the way down
+// through the sample data block (the big if block at the bottom).
+// Replace with this:
+// ============================================================
+
+// ===== SUPABASE CONFIG =====
+const SUPABASE_URL = 'https://mzccyyrolniebcfhhltn.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im16Y2N5eXJvbG5pZWJjZmhobHRuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI1NTQ0NzksImV4cCI6MjA4ODEzMDQ3OX0.K2wBOckxoFt0KRKtNC1QhID_NLP7AmCKxTmNFAk6BRQ';
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let appData = { students: [], faculty: [], attendance: [], fees: [], activity: [] };
+
+async function loadData() {
+  const [s, f, a, fees] = await Promise.all([
+    db.from('students').select('*').order('id'),
+    db.from('faculty').select('*').order('id'),
+    db.from('attendance').select('*').order('date', { ascending: false }),
+    db.from('fees').select('*').order('paid_at', { ascending: false })
+  ]);
+  if (s.data)    appData.students   = s.data;
+  if (f.data)    appData.faculty    = f.data;
+  if (a.data)    appData.attendance = a.data.map(r => ({ ...r, studentName: r.student_name }));
+  if (fees.data) appData.fees       = fees.data.map(r => ({ ...r, studentName: r.student_name }));
+}
+
+async function saveData(action) {
+  if (action) {
+    appData.activity.unshift({ time: new Date().toLocaleString(), action });
+    if (appData.activity.length > 20) appData.activity.pop();
+  }
+  showToast();
+}
+
+
+// ============================================================
+// CHANGE 3: Find  function enrollStudent()  and replace it:
+// ============================================================
+
+async function enrollStudent() {
+  const name  = document.getElementById('enroll-name').value.trim();
+  const grade = document.getElementById('enroll-grade').value;
+  if (!name || !grade) { alert('Name and Grade are required.'); return; }
+
+  const { data, error } = await db.from('students').insert([{
+    name, grade,
+    roll:     document.getElementById('enroll-roll').value.trim() || 'N/A',
+    guardian: document.getElementById('enroll-guardian').value.trim(),
+    phone:    document.getElementById('enroll-phone').value.trim(),
+    address:  document.getElementById('enroll-address').value.trim(),
+    status: 'active', password: 'student123'
+  }]).select().single();
+
+  if (error) { alert('Error saving student: ' + error.message); return; }
+  appData.students.push(data);
+  saveData(`Enrolled: ${name} (${grade})`);
+  closeModal('enroll-modal');
+  renderStudentsTable(); populateFeeStudents(); updateDashboard();
+  ['enroll-name','enroll-grade','enroll-roll','enroll-guardian','enroll-phone','enroll-address']
+    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+}
+
+
+// ============================================================
+// CHANGE 4: Find  function submitAttendance()  and replace it:
+// ============================================================
+
+async function submitAttendance() {
+  const date = document.getElementById('att-date').value;
+  if (!date) { alert('Please select a date.'); return; }
+
+  const records = appData.students
+    .filter(s => currentAttendance[s.id])
+    .map(s => ({
+      student_id:   s.id,
+      student_name: s.name,
+      grade:        s.grade,
+      date,
+      status: currentAttendance[s.id]
+    }));
+
+  if (records.length === 0) { alert('No attendance marked yet.'); return; }
+
+  const { error } = await db.from('attendance')
+    .upsert(records, { onConflict: 'student_id,date' });
+  if (error) { alert('Save failed: ' + error.message); return; }
+
+  const { data } = await db.from('attendance').select('*').order('date', { ascending: false });
+  appData.attendance = (data || []).map(r => ({ ...r, studentName: r.student_name }));
+  saveData(`Attendance saved for ${date}`);
+  currentAttendance = {};
+  renderAttendance();
+}
+
+
+// ============================================================
+// CHANGE 5: Find  function initAdmin()  — add async + loadData:
+// ============================================================
+
+async function initAdmin() {
+  await loadData();   // <- ADD these two lines at the top
+  updateDashboard();
+  renderStudentsTable();
+  renderFacultyGrid();
+  renderAttendance();
+  populateFeeStudents();
+  updateFeeRecords();
+  renderReports();
+  const attDate = document.getElementById('att-date');
+  attDate.value = new Date().toISOString().split('T')[0];
+}
+
+
+// ============================================================
+// CHANGE 6: Find  function initStudentPortal()  — add async + loadData:
+// ============================================================
+
+async function initStudentPortal() {
+  await loadData();   // <- ADD these two lines at the top
+  // ... rest of the existing function stays exactly the same ...
+  const { name, grade } = currentUser;
+  // (keep everything that was already there below this line)
+}
